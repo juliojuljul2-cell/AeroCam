@@ -1,3 +1,4 @@
+
 package com.aerocam.app
 
 import android.Manifest
@@ -5,14 +6,13 @@ import android.content.ContentValues
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.provider.MediaStore
+import android.view.Gravity
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
+import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
@@ -22,6 +22,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private var imageCapture: ImageCapture? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+
+    private var useFrontCamera = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,30 +34,41 @@ class MainActivity : AppCompatActivity() {
         val layout = FrameLayout(this)
         layout.addView(previewView)
 
-        val captureButton = Button(this).apply {
-            text = "●"
-            textSize = 28f
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
         }
 
+        val switchButton = Button(this).apply {
+            text = "Ganti Kamera"
+        }
+
+        val captureButton = Button(this).apply {
+            text = "● FOTO"
+        }
+
+        controls.addView(switchButton)
+        controls.addView(captureButton)
+
         val params = FrameLayout.LayoutParams(
-            180, 180,
-            android.view.Gravity.BOTTOM or
-                android.view.Gravity.CENTER_HORIZONTAL
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
         )
 
-        params.bottomMargin = 45
-        layout.addView(captureButton, params)
-
+        layout.addView(controls, params)
         setContentView(layout)
+
+        switchButton.setOnClickListener {
+            useFrontCamera = !useFrontCamera
+            startCamera()
+        }
 
         captureButton.setOnClickListener {
             takePhoto()
         }
 
-        if (ContextCompat.checkSelfPermission(
-                this, Manifest.permission.CAMERA
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
+        if (hasCameraPermission()) {
             startCamera()
         } else {
             ActivityCompat.requestPermissions(
@@ -63,6 +77,13 @@ class MainActivity : AppCompatActivity() {
                 100
             )
         }
+    }
+
+    private fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     override fun onRequestPermissionsResult(
@@ -87,30 +108,32 @@ class MainActivity : AppCompatActivity() {
 
         future.addListener({
             val provider = future.get()
+            cameraProvider = provider
+
+            val selector = if (useFrontCamera) {
+                CameraSelector.DEFAULT_FRONT_CAMERA
+            } else {
+                CameraSelector.DEFAULT_BACK_CAMERA
+            }
 
             val preview = Preview.Builder().build()
-            preview.setSurfaceProvider(
-                previewView.surfaceProvider
-            )
+            preview.setSurfaceProvider(previewView.surfaceProvider)
 
-            imageCapture = ImageCapture.Builder()
-                .setCaptureMode(
-                    ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
-                )
-                .build()
+            imageCapture = ImageCapture.Builder().build()
 
             try {
                 provider.unbindAll()
+
                 provider.bindToLifecycle(
                     this,
-                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    selector,
                     preview,
                     imageCapture
                 )
             } catch (e: Exception) {
                 Toast.makeText(
                     this,
-                    "Camera gagal dibuka",
+                    "Kamera tidak tersedia",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -122,10 +145,10 @@ class MainActivity : AppCompatActivity() {
 
         val values = ContentValues().apply {
             put(
-                MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.Images.Media.DISPLAY_NAME,
                 "AeroCam_${System.currentTimeMillis()}.jpg"
             )
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
             put(
                 MediaStore.Images.Media.RELATIVE_PATH,
                 "Pictures/AeroCam"
@@ -142,12 +165,13 @@ class MainActivity : AppCompatActivity() {
             options,
             ContextCompat.getMainExecutor(this),
             object : ImageCapture.OnImageSavedCallback {
+
                 override fun onImageSaved(
                     result: ImageCapture.OutputFileResults
                 ) {
                     Toast.makeText(
                         this@MainActivity,
-                        "Foto tersimpan!",
+                        "Foto berhasil disimpan!",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
