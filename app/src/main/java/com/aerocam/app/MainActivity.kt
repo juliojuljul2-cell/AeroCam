@@ -1,4 +1,3 @@
-
 package com.aerocam.app
 
 import android.Manifest
@@ -22,9 +21,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var previewView: PreviewView
     private var imageCapture: ImageCapture? = null
-    private var cameraProvider: ProcessCameraProvider? = null
-
+    private var camera: Camera? = null
     private var useFrontCamera = false
+    private var torchEnabled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,8 +46,13 @@ class MainActivity : AppCompatActivity() {
             text = "● FOTO"
         }
 
+        val flashButton = Button(this).apply {
+            text = "FLASH OFF"
+        }
+
         controls.addView(switchButton)
         controls.addView(captureButton)
+        controls.addView(flashButton)
 
         val params = FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
@@ -66,6 +70,13 @@ class MainActivity : AppCompatActivity() {
 
         captureButton.setOnClickListener {
             takePhoto()
+        }
+
+        flashButton.setOnClickListener {
+            torchEnabled = !torchEnabled
+            camera?.cameraControl?.enableTorch(torchEnabled)
+            flashButton.text =
+                if (torchEnabled) "FLASH ON" else "FLASH OFF"
         }
 
         if (hasCameraPermission()) {
@@ -108,7 +119,6 @@ class MainActivity : AppCompatActivity() {
 
         future.addListener({
             val provider = future.get()
-            cameraProvider = provider
 
             val selector = if (useFrontCamera) {
                 CameraSelector.DEFAULT_FRONT_CAMERA
@@ -119,17 +129,24 @@ class MainActivity : AppCompatActivity() {
             val preview = Preview.Builder().build()
             preview.setSurfaceProvider(previewView.surfaceProvider)
 
-            imageCapture = ImageCapture.Builder().build()
+            imageCapture = ImageCapture.Builder()
+                .setFlashMode(ImageCapture.FLASH_MODE_AUTO)
+                .build()
 
             try {
                 provider.unbindAll()
 
-                provider.bindToLifecycle(
+                camera = provider.bindToLifecycle(
                     this,
                     selector,
                     preview,
                     imageCapture
                 )
+
+                camera?.cameraControl?.enableTorch(
+                    torchEnabled && !useFrontCamera
+                )
+
             } catch (e: Exception) {
                 Toast.makeText(
                     this,
